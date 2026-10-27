@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CleanYourPhone - Smart Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #000;
+            color: #fff;
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+        }
+
+        .ambient-glow {
+            position: absolute;
+            width: 600px;
+            height: 600px;
+            background: radial-gradient(circle, rgba(59, 130, 246, 0.15) 0%, rgba(0, 0, 0, 0) 70%);
+            border-radius: 50%;
+            filter: blur(60px);
+            z-index: -1;
+            transition: all 0.8s ease-in-out;
+        }
+
+        .tile {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            cursor: pointer;
+        }
+
+        .tile:hover {
+            background: rgba(255, 255, 255, 0.12);
+            transform: scale(1.05);
+            border-color: rgba(59, 130, 246, 0.5);
+            box-shadow: 0 0 30px rgba(59, 130, 246, 0.3);
+        }
+
+        .tile:active {
+            transform: scale(0.98);
+        }
+
+        .glow-text {
+            text-shadow: 0 0 15px rgba(59, 130, 246, 0.8);
+        }
+
+        .status-pill {
+            background: rgba(59, 130, 246, 0.2);
+            border: 1px solid rgba(59, 130, 246, 0.4);
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center h-screen">
+
+    <!-- Ambient Background Glows -->
+    <div id="glow1" class="ambient-glow" style="top: -10%; left: -10%;"></div>
+    <div id="glow2" class="ambient-glow" style="bottom: -10%; right: -10%;"></div>
+
+    <div class="max-w-6xl w-full px-8">
+        <!-- Header -->
+        <div class="flex justify-between items-end mb-12">
+            <div>
+                <h1 class="text-5xl font-bold glow-text tracking-tight">CleanYourPhone</h1>
+                <p class="text-gray-400 mt-2 text-lg">Optimización de sistema nivel ADB</p>
+            </div>
+            <div class="status-pill px-4 py-2 rounded-full text-blue-400 text-sm font-medium">
+                Dispositivo Conectado: <span id="device-id" class="font-bold">Cargando...</span>
+            </div>
+        </div>
+
+        <!-- Main Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+
+            <!-- Tile 1: Scan -->
+            <div class="tile p-8 rounded-3xl flex flex-col justify-between h-64" onclick="moveGlow('top', 'left'); handleAction('scan')">
+                <div class="text-4xl">🔍</div>
+                <div>
+                    <h2 class="text-2xl font-semibold mb-2">Analizar Sistema</h2>
+                    <p class="text-gray-400 text-sm">Busca bloatware y telemetría oculta en tu dispositivo.</p>
+                </div>
+            </div>
+
+            <!-- Tile 2: Clean (The Main Action) -->
+            <div class="tile p-8 rounded-3xl flex flex-col justify-between h-64 border-blue-500/30 shadow-lg shadow-blue-500/10" onclick="moveGlow('center', 'center'); handleAction('optimize')">
+                <div class="text-4xl">🚀</div>
+                <div>
+                    <h2 class="text-2xl font-semibold mb-2 text-blue-400">Optimizar Ahora</h2>
+                    <p class="text-gray-400 text-sm">Desactiva servicios innecesarios y libera recursos.</p>
+                </div>
+            </div>
+
+            <!-- Tile 3: Interface -->
+            <div class="tile p-8 rounded-3xl flex flex-col justify-between h-64" onclick="moveGlow('bottom', 'right')">
+                <div class="text-4xl">📺</div>
+                <div>
+                    <h2 class="text-2xl font-semibold mb-2">Launcher Minimal</h2>
+                    <p class="text-gray-400 text-sm">Instala la interfaz estilo TV para cero distracciones.</p>
+                </div>
+            </div>
+
+            <!-- Tile 4: Backup -->
+            <div class="tile p-8 rounded-3xl flex flex-col justify-between h-64" onclick="moveGlow('bottom', 'left'); handleAction('backup')">
+                <div class="text-4xl">💾</div>
+                <div>
+                    <h2 class="text-2xl font-semibold mb-2">Respaldos</h2>
+                    <p class="text-gray-400 text-sm">Crea un punto de restauración antes de cualquier cambio.</p>
+                </div>
+            </div>
+
+            <!-- Tile 5: Telemetry -->
+            <div class="tile p-8 rounded-3xl flex flex-col justify-between h-64" onclick="moveGlow('top', 'right')">
+                <div class="text-4xl">📡</div>
+                <div>
+                    <h2 class="text-2xl font-semibold mb-2">Privacidad</h2>
+                    <p class="text-gray-400 text-sm">Bloquea la telemetría del fabricante y anuncios.</p>
+                </div>
+            </div>
+
+            <!-- Tile 6: Settings -->
+            <div class="tile p-8 rounded-3xl flex flex-col justify-between h-64" onclick="moveGlow('center', 'right')">
+                <div class="text-4xl">⚙️</div>
+                <div>
+                    <h2 class="text-2xl font-semibold mb-2">Ajustes ADB</h2>
+                    <p class="text-gray-400 text-sm">Configuración de conexión y permisos del sistema.</p>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:8000';
+
+        async function callApi(endpoint, method = 'GET', body = null) {
+            try {
+                const options = {
+                    method,
+                    headers: { 'Content-Type': 'application/json' }
+                };
+                if (body) options.body = JSON.stringify(body);
+
+                const response = await fetch(`${API_BASE}${endpoint}`, options);
+                return await response.json();
+            } catch (e) {
+                console.error('API Error:', e);
+                return { error: 'No se pudo conectar con el servidor' };
+            }
+        }
+
+        async function updateStatus() {
+            const data = await callApi('/status');
+            if (data.connected) {
+                document.getElementById('device-id').innerText = data.device_id;
+            } else {
+                document.getElementById('device-id').innerText = 'Desconectado';
+            }
+        }
+
+        async function handleAction(action) {
+            let result;
+            switch(action) {
+                case 'scan':
+                    result = await callApi('/scan');
+                    alert(`Análisis completo: Se encontraron ${result.count || 0} apps de bloatware.`);
+                    break;
+                case 'optimize':
+                    result = await callApi('/optimize', 'POST', { brand: 'global' });
+                    alert(`¡Optimizado! Se desactivaron ${result.disabled_count || 0} servicios.`);
+                    break;
+                case 'backup':
+                    result = await callApi('/backup', 'POST');
+                    alert('Respaldo creado exitosamente.');
+                    break;
+                case 'restore':
+                    result = await callApi('/restore', 'POST');
+                    alert('Sistema restaurado a estado original.');
+                    break;
+            }
+            updateStatus();
+        }
+
+        function moveGlow(y, x) {
+            const g1 = document.getElementById('glow1');
+            const g2 = document.getElementById('glow2');
+
+            if(y === 'top') g1.style.top = '10%';
+            if(y === 'bottom') g1.style.top = '60%';
+            if(y === 'center') g1.style.top = '30%';
+
+            if(x === 'left') g1.style.left = '10%';
+            if(x === 'right') g1.style.left = '60%';
+            if(x === 'center') g1.style.left = '30%';
+
+            if(y === 'bottom') g2.style.bottom = '10%';
+            if(y === 'top') g2.style.bottom = '60%';
+            if(y === 'center') g2.style.bottom = '30%';
+
+            if(x === 'right') g2.style.right = '10%';
+            if(x === 'left') g2.style.left = '60%';
+            if(x === 'center') g2.style.right = '30%';
+        }
+
+        // Initial setup
+        updateStatus();
+        setInterval(updateStatus, 5000);
+    </script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+{
+  "global": {
+    "description": "Common telemetry and ad services across most Android devices",
+    "packages": [
+      {"id": "com.google.android.gms", "name": "Google Play Services", "risk": "high", "description": "Core Google services. Disabling may break many apps."},
+      {"id": "com.google.android.googlesearch", "name": "Google Search App", "risk": "low", "description": "Main Google search app and assistant."},
+      {"id": "com.google.android.apps.tachyon", "name": "Google Duo", "risk": "low", "description": "Video calling app."},
+      {"id": "com.google.android.apps.photos", "name": "Google Photos", "risk": "low", "description": "Cloud photo storage."}
+    ]
+  },
+  "samsung": {
+    "description": "Samsung specific bloatware and telemetry",
+    "packages": [
+      {"id": "com.samsung.android.bixby.agent", "name": "Bixby Voice", "risk": "low", "description": "Samsung virtual assistant."},
+      {"id": "com.samsung.android.app.watchmanager", "name": "Galaxy Wearable", "risk": "low", "description": "Manage Samsung watches."},
+      {"id": "com.samsung.android.messaging", "name": "Samsung Messages", "risk": "medium", "description": "Default Samsung SMS app."},
+      {"id": "com.sec.android.app.sbrowser", "name": "Samsung Internet", "risk": "low", "description": "Samsung's own web browser."}
+    ]
+  },
+  "xiaomi": {
+    "description": "Xiaomi/MIUI bloatware and ads",
+    "packages": [
+      {"id": "com.miui.analytics", "name": "MIUI Analytics", "risk": "low", "description": "Telemetry and data collection."},
+      {"id": "com.miui.msa.global", "name": "MIUI System Ads", "risk": "low", "description": "The main source of ads in MIUI."},
+      {"id": "com.miui.hybrid", "name": "Quick Apps", "risk": "low", "description": "Xiaomi's instant app framework."}
+    ]
+  },
+  "google": {
+    "description": "Google Pixel specific bloatware",
+    "packages": [
+      {"id": "com.google.android.apps.wellbeing", "name": "Digital Wellbeing", "risk": "low", "description": "Screens time and usage tracking."}
+    ]
+  }
+}
