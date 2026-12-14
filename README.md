@@ -34,16 +34,46 @@ Unlike "cleaner" apps that only clear cache, CleanYourPhone uses ADB
 - Go to **Settings → About Phone**.
 - Tap **Build Number** 7 times to unlock Developer Options.
 - Go to **Developer Options** and enable **USB Debugging**.
-- Install Android platform-tools (`adb`) on your computer.
+- Install Android platform-tools (`adb`) and make sure `adb` is in your PATH
+  ([Windows](https://developer.android.com/tools/releases/platform-tools),
+  `sudo apt install adb` / `brew install android-platform-tools`).
 
 ### 2. Run the tool
 
 **Option A — One-liner installer**
 ```bash
+# macOS / Linux
 curl -sSL https://raw.githubusercontent.com/DaniVilla01/CleanYourPhone/main/run.sh | bash
 ```
+```powershell
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/DaniVilla01/CleanYourPhone/main/run.ps1 | iex
+```
+Or use `run.bat` from a CMD prompt (it downloads `run.ps1` and forwards the
+arguments; requires `powershell`, available on every Windows 10/11):
+```bat
+curl -sSL -o run.bat https://raw.githubusercontent.com/DaniVilla01/CleanYourPhone/main/run.bat && run.bat
+```
+
 It downloads the project in a temporary folder, runs it in an isolated virtual
-environment and **keeps the safety backup** in `~/.cleanyourphone/backups`.
+environment and **keeps the safety backup** in `~/.cleanyourphone/backups`
+(`%USERPROFILE%\.cleanyourphone\backups` on Windows).
+
+Installer options (environment variables, work with the one-liners):
+
+| Variable           | Effect                                                   |
+| :----------------- | :------------------------------------------------------- |
+| `CYP_DASHBOARD=1`  | Start the web dashboard (`http://127.0.0.1:8000`)        |
+| `CYP_DRY_RUN=1`    | Preview changes without modifying the device             |
+| `CYP_RESTORE=1`    | Re-enable the packages disabled by the tool              |
+| `CYP_SKIP_DEPS=1`  | Skip dependency installation                             |
+| `CYP_BACKUP_DIR`   | Custom backup directory (default `~/.cleanyourphone/backups`) |
+
+On Windows you can also download the script and use native switches:
+`powershell -ExecutionPolicy Bypass -File run.ps1 -Dashboard` (also `-DryRun`,
+`-Restore`, `-SkipDeps`). On Linux/macOS the same options can be passed in front
+of the one-liner (`CYP_DASHBOARD=1 curl -sSL .../run.sh | bash`, or `CYP_DRY_RUN=1`
+/ `CYP_RESTORE=1`).
 
 **Option B — Dashboard (API + UI)**
 ```bash
@@ -92,7 +122,8 @@ Paste the contents of `execute_clean.py` into a chat with an AI agent that has A
 - `debloat_list.json`: Single source of truth for bloatware packages.
 - `debloat.py`: Validation and selection helpers for the debloat database.
 - `execute_clean.py`: Standalone CLI / AI-agent script.
-- `run.sh`: One-liner installer.
+- `run.sh`: One-liner installer for macOS/Linux.
+- `run.ps1` / `run.bat`: One-liner installer for Windows (PowerShell / CMD wrapper).
 - `tests/`: Unit tests (`python3 -m unittest discover -s tests`).
 
 ---

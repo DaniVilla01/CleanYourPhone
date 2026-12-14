@@ -271,3 +271,11 @@ class TestDryRunAndSkipAlreadyDisabled(unittest.TestCase):
         self.assertNotIn("com.miui.analytics", result)
         self.assertIn("com.miui.msa.global", calls)
         self.assertEqual(set(data["disabled_by_tool"]), set(result))
+
+
+class TestBackupDirEnv(unittest.TestCase):
+    def test_env_var_overrides_default_backup_dir(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.dict(os.environ, {"CYP_BACKUP_DIR": tmp}):
+                bm = BackupManager(FakeController())
+                self.assertEqual(bm.backup_dir, tmp)
