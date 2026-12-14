@@ -2,20 +2,52 @@ name: Tests
 
 on:
   push:
-    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  tests:
+    name: Unit tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - name: Install dependencies
-        run: pip install -r requirements.txt httpx
+        run: pip install -r requirements.txt -r requirements-dev.txt
       - name: Compile check
         run: python -m py_compile main.py adb_controller.py backup_manager.py execute_clean.py debloat.py
       - name: Run tests
         run: python -m unittest discover -s tests -v
+
+  installers:
+    name: Installer scripts syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check run.sh
+        run: bash -n run.sh
+      - name: Check run.ps1 parses
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path 'run.ps1'), [ref]$null, [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+          Write-Host "run.ps1 parsed OK"
+      - name: Check run.bat uses CRLF
+        run: |
+          python -c "
+          data = open('run.bat','rb').read()
+          assert b'\r\n' in data and b'\n' not in data.replace(b'\r\n', b''), 'run.bat must use CRLF'
+          print('run.bat line endings OK')
+          "
