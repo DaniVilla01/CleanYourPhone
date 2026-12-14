@@ -1,12 +1,19 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
-import json
+
 import os
+import sys
 
 from adb_controller import ADBController, ADBError
 from backup_manager import BackupManager
+from debloat import (
+    DebloatListError,
+    find_installed_packages,
+    load_debloat_list,
+    select_packages,
+)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DEBLOAT_LIST_PATH = os.path.join(BASE_DIR, "debloat_list.json")
@@ -32,17 +39,34 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# Optional bearer token for mutating endpoints. If unset, local-only access
+# relies on the 127.0.0.1 bind and the CORS restrictions above.
+API_TOKEN = os.environ.get("CYP_API_TOKEN", "").strip()
+
 # Initialize Controllers
 controller = ADBController()
 backup_manager = BackupManager(controller)
 
-# Load debloat list
-with open(DEBLOAT_LIST_PATH, "r", encoding="utf-8") as f:
-    DEBLOAT_LIST = json.load(f)
+# Load and validate debloat list (single source of truth)
+try:
+    DEBLOAT_LIST = load_debloat_list(DEBLOAT_LIST_PATH)
+except DebloatListError as e:
+    print(f"Invalid debloat_list.json: {e}", file=sys.stderr)
+    raise SystemExit(1) from e
 
 
 class OptimizationRequest(BaseModel):
     brand: str = "auto"
+    dry_run: bool = False
+
+
+def _check_auth(request: Request):
+    if not API_TOKEN:
+        return
+    header = request.headers.get("authorization", "")
+    expected = f"Bearer {API_TOKEN}"
+    if header != expected:
+        raise HTTPException(status_code=401, detail="Invalid or missing API token")
 
 
 def _require_connection():
@@ -58,7 +82,10 @@ def _resolve_brand(brand: str) -> str:
     """Validates a requested brand against the debloat list."""
     key = (brand or "").strip().lower()
     if key == "auto":
-        return controller.detect_brand()
+        try:
+            return controller.detect_brand()
+        except ADBError as e:
+            raise HTTPException(status_code=503, detail=str(e)) from e
     if key not in DEBLOAT_LIST:
         raise HTTPException(
             status_code=404,
@@ -92,8 +119,11 @@ def get_brands():
     """Lists the available brand profiles."""
     return {
         "brands": [
-            {"id": key, "description": data.get("description", ""),
-             "package_count": len(data.get("packages", []))}
+            {
+                "id": key,
+                "description": data.get("description", ""),
+                "package_count": len(data.get("packages", [])),
+            }
             for key, data in DEBLOAT_LIST.items()
         ]
     }
@@ -104,14 +134,8 @@ def scan_device():
     """Scans the device for installed bloatware based on the list."""
     _require_connection()
 
-    installed = set(controller.get_installed_packages())
-    found_bloatware = []
-
-    # Scan through all brands in the list
-    for brand, data in DEBLOAT_LIST.items():
-        for pkg in data["packages"]:
-            if pkg["id"] in installed:
-                found_bloatware.append({**pkg, "brand": brand})
+    installed = controller.get_installed_packages()
+    found_bloatware = find_installed_packages(DEBLOAT_LIST, installed)
 
     return {
         "count": len(found_bloatware),
@@ -121,30 +145,41 @@ def scan_device():
 
 
 @app.post("/optimize")
-def optimize_device(req: OptimizationRequest):
+def optimize_device(req: OptimizationRequest, request: Request):
     """Disables bloatware for the specified brand."""
+    _check_auth(request)
     _require_connection()
 
     brand = _resolve_brand(req.brand)
-    brand_data = DEBLOAT_LIST[brand]
+    packages = select_packages(DEBLOAT_LIST, brand)
+
+    # Skip packages that are already disabled on the device.
+    try:
+        already_disabled = set(controller.get_disabled_packages())
+    except ADBError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+
+    to_disable = [p for p in packages if p["id"] not in already_disabled]
+
+    if req.dry_run:
+        return {
+            "status": "dry_run",
+            "brand": brand,
+            "would_disable": [p["id"] for p in to_disable],
+            "already_disabled": sorted(p["id"] for p in packages if p["id"] in already_disabled),
+            "skipped_high_risk": [
+                p["id"] for p in select_packages(DEBLOAT_LIST, brand, include_high=True)
+                if p.get("risk", "low") == "high"
+            ],
+        }
 
     # Always backup before optimizing (safe snapshot of current state)
     backup_manager.create_system_snapshot(f"auto_backup_{brand}.json")
 
-    # Apply the generic 'global' profile plus the brand-specific one,
-    # consistently with execute_clean.py. Deduplicate shared packages.
-    targets = ["global"] if brand == "global" else ["global", brand]
-    seen = set()
     disabled = []
-    for target in targets:
-        for pkg in DEBLOAT_LIST.get(target, {}).get("packages", []):
-            if pkg["id"] in seen:
-                continue
-            seen.add(pkg["id"])
-            # Only disable low/medium risk by default
-            if pkg["risk"] != "high":
-                if controller.disable_package(pkg["id"]):
-                    disabled.append(pkg["id"])
+    for pkg in to_disable:
+        if controller.disable_package(pkg["id"]):
+            disabled.append(pkg["id"])
 
     # Record what this tool disabled so /restore can undo it.
     backup_manager.record_changes(disabled)
@@ -153,22 +188,25 @@ def optimize_device(req: OptimizationRequest):
         "status": "success",
         "disabled_count": len(disabled),
         "disabled_packages": disabled,
+        "already_disabled_count": len(packages) - len(to_disable),
         "brand": brand,
     }
 
 
 @app.post("/backup")
-def create_backup():
+def create_backup(request: Request):
     """Manually creates a system backup."""
+    _check_auth(request)
     _require_connection()
 
     path = backup_manager.create_system_snapshot()
-    return {"status": "success", "backup_path": path}
+    return {"status": "success", "backup_path": os.path.basename(path)}
 
 
 @app.post("/restore")
-def restore_system():
+def restore_system(request: Request):
     """Restores packages disabled by this tool (or the last snapshot)."""
+    _check_auth(request)
     _require_connection()
 
     restored = backup_manager.restore_last()

@@ -91,11 +91,7 @@ class ADBController:
         output = self._run_command(["shell", "pm list packages"])
         if output:
             # Packages are returned as 'package:com.example.app'
-            return [
-                line.replace("package:", "").strip()
-                for line in output.splitlines()
-                if line.strip()
-            ]
+            return self._parse_package_list(output)
         return []
 
     def disable_package(self, package_name):
@@ -123,15 +119,26 @@ class ADBController:
         print(f"Could not enable {package_name}: {output}")
         return False
 
+    @staticmethod
+    def _parse_package_list(output):
+        return [
+            line.replace("package:", "").strip()
+            for line in output.splitlines()
+            if line.strip()
+        ]
+
+    def get_disabled_packages(self):
+        """Returns the list of currently disabled packages on the device."""
+        output = self._run_command(["shell", "pm", "list", "packages", "-d"])
+        if output is None:
+            return []
+        return self._parse_package_list(output)
+
     def backup_disabled_packages(self, backup_file="disabled_packages.json"):
         """Saves a list of currently disabled packages to a file."""
         output = self._run_command(["shell", "pm", "list", "packages", "-d"])
         if output is not None:
-            packages = [
-                line.replace("package:", "").strip()
-                for line in output.splitlines()
-                if line.strip()
-            ]
+            packages = self._parse_package_list(output)
             with open(backup_file, "w", encoding="utf-8") as f:
                 json.dump(packages, f, indent=2)
             print(f"Backup saved to {backup_file}")

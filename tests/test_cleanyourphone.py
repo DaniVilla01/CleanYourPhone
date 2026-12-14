@@ -157,6 +157,9 @@ class TestExecuteCleanProfileSelection(unittest.TestCase):
         class Stub:
             device_id = "TEST"
 
+            def get_disabled_packages(self):
+                return []
+
             def disable_package(self, pkg):
                 disabled.append(pkg)
                 return True
@@ -179,3 +182,92 @@ class TestExecuteCleanProfileSelection(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDebloatList(unittest.TestCase):
+    def test_load_real_list_is_valid(self):
+        from debloat import load_debloat_list
+
+        data = load_debloat_list(os.path.join(ROOT, "debloat_list.json"))
+        self.assertIn("global", data)
+
+    def test_validation_rejects_bad_schema(self):
+        from debloat import DebloatListError, validate_debloat_list
+
+        bad_cases = [
+            [],
+            {},
+            {"x": {"packages": "nope"}},
+            {"x": {"packages": [{"name": "no id"}]}},
+            {"x": {"packages": [{"id": "a", "risk": "extreme"}]}},
+            {"x": {"packages": [{"id": "a"}, {"id": "a"}]}},
+        ]
+        for bad in bad_cases:
+            with self.assertRaises(DebloatListError):
+                validate_debloat_list(bad)
+
+    def test_select_packages_skips_high_risk_and_dedupes(self):
+        from debloat import select_packages
+
+        data = {
+            "global": {"packages": [
+                {"id": "gms", "risk": "high"},
+                {"id": "shared", "risk": "low"},
+            ]},
+            "xiaomi": {"packages": [
+                {"id": "shared", "risk": "low"},
+                {"id": "miui", "risk": "low"},
+            ]},
+        }
+        ids = [p["id"] for p in select_packages(data, "xiaomi")]
+        self.assertEqual(ids, ["shared", "miui"])
+        self.assertEqual([p["id"] for p in select_packages(data, "unknown")], ["shared"])
+        all_ids = [p["id"] for p in select_packages(data, "xiaomi", include_high=True)]
+        self.assertIn("gms", all_ids)
+
+
+class TestDryRunAndSkipAlreadyDisabled(unittest.TestCase):
+    def _app(self, disabled):
+        import execute_clean
+
+        app = execute_clean.CleanYourPhone()
+        app.brand = "xiaomi"
+        app.device_id = "TEST"
+        disabled_calls = []
+
+        class Stub:
+            device_id = "TEST"
+
+            def get_disabled_packages(self_inner):
+                return list(disabled)
+
+            def disable_package(self_inner, pkg):
+                disabled_calls.append(pkg)
+                return True
+
+            def enable_package(self_inner, pkg):
+                return True
+
+        app.controller = Stub()
+        return app, disabled_calls
+
+    def test_dry_run_touches_nothing(self):
+        app, calls = self._app(disabled=[])
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch("execute_clean.BACKUP_FILE", os.path.join(tmp, "b.json")):
+                result = app.debloat(dry_run=True)
+        self.assertEqual(result, [])
+        self.assertEqual(calls, [])
+
+    def test_already_disabled_are_skipped(self):
+        app, calls = self._app(disabled=["com.miui.analytics"])
+        with tempfile.TemporaryDirectory() as tmp:
+            backup = os.path.join(tmp, "b.json")
+            with mock.patch("execute_clean.BACKUP_FILE", backup):
+                result = app.debloat()
+                with open(backup) as f:
+                    data = json.load(f)
+        self.assertNotIn("com.miui.analytics", calls)
+        self.assertNotIn("com.miui.analytics", result)
+        self.assertIn("com.miui.msa.global", calls)
+        self.assertEqual(set(data["disabled_by_tool"]), set(result))

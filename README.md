@@ -53,12 +53,18 @@ python main.py            # http://127.0.0.1:8000
 ```
 The server binds to `127.0.0.1` by default (override with `CYP_HOST` / `CYP_PORT`).
 CORS only allows local origins; add more with `CYP_ALLOWED_ORIGINS` (comma-separated).
+Set `CYP_API_TOKEN` to require `Authorization: Bearer <token>` on mutating
+endpoints (`/optimize`, `/backup`, `/restore`); the dashboard picks it up via
+`?token=<token>` in the URL.
 
 **Option C — CLI script**
 ```bash
+python3 execute_clean.py --dry-run  # preview what would be disabled
 python3 execute_clean.py            # backup + debloat
 python3 execute_clean.py --restore  # re-enable packages disabled by the tool
 ```
+
+Already-disabled packages are skipped, so repeated runs are idempotent.
 
 **Option D — AI agent**
 Paste the contents of `execute_clean.py` into a chat with an AI agent that has ADB access.
@@ -71,7 +77,7 @@ Paste the contents of `execute_clean.py` into a chat with an AI agent that has A
 | GET    | `/status`  | ADB connection status                                    |
 | GET    | `/brands`  | Available brand profiles                                 |
 | GET    | `/scan`    | Installed bloatware found on the device                  |
-| POST   | `/optimize`| `{ "brand": "auto" }` (or `global`, `samsung`, `xiaomi`, `google`) |
+| POST   | `/optimize`| `{ "brand": "auto", "dry_run": false }` (brands: `auto`, `global`, `samsung`, `xiaomi`, `google`) |
 | POST   | `/backup`  | Creates a system snapshot                                |
 | POST   | `/restore` | Re-enables packages disabled by this tool                |
 
@@ -84,6 +90,7 @@ Paste the contents of `execute_clean.py` into a chat with an AI agent that has A
 - `adb_controller.py`: ADB communication and safe command handling.
 - `backup_manager.py`: Snapshots and change tracking.
 - `debloat_list.json`: Single source of truth for bloatware packages.
+- `debloat.py`: Validation and selection helpers for the debloat database.
 - `execute_clean.py`: Standalone CLI / AI-agent script.
 - `run.sh`: One-liner installer.
 - `tests/`: Unit tests (`python3 -m unittest discover -s tests`).
@@ -93,8 +100,10 @@ Paste the contents of `execute_clean.py` into a chat with an AI agent that has A
 ## 🧪 Tests
 
 ```bash
+pip install -r requirements-dev.txt
 python3 -m unittest discover -s tests -v
 ```
+CI runs the same suite on every push/PR (`.github/workflows/tests.yml`).
 
 ---
 
