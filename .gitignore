@@ -1,5 +1,8 @@
 system_backup.json
 last_disabled.json
+backups/
 __pycache__/
 *.pyc
 .env
+.venv/
+.pytest_cache/

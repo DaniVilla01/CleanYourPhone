@@ -1,18 +1,34 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 import json
 import os
-from adb_controller import ADBController
+
+from adb_controller import ADBController, ADBError
 from backup_manager import BackupManager
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DEBLOAT_LIST_PATH = os.path.join(BASE_DIR, "debloat_list.json")
+UI_PATH = os.path.join(BASE_DIR, "ui_prototype.html")
 
 app = FastAPI(title="CleanYourPhone API")
 
-# Enable CORS for the HTML frontend
+# Restrict CORS to the local dashboard (served from disk or by this server).
+ALLOWED_ORIGINS = [
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+    "http://localhost:5500",
+    "http://127.0.0.1:5500",
+]
+extra_origins = os.environ.get("CYP_ALLOWED_ORIGINS", "")
+if extra_origins:
+    ALLOWED_ORIGINS.extend(o.strip() for o in extra_origins.split(",") if o.strip())
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
+    allow_origins=ALLOWED_ORIGINS,
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
@@ -21,84 +37,151 @@ controller = ADBController()
 backup_manager = BackupManager(controller)
 
 # Load debloat list
-with open("debloat_list.json", "r") as f:
+with open(DEBLOAT_LIST_PATH, "r", encoding="utf-8") as f:
     DEBLOAT_LIST = json.load(f)
 
+
 class OptimizationRequest(BaseModel):
-    brand: str = "global"
+    brand: str = "auto"
+
+
+def _require_connection():
+    try:
+        connected = controller.check_connection()
+    except ADBError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
+    if not connected:
+        raise HTTPException(status_code=400, detail="Device not connected")
+
+
+def _resolve_brand(brand: str) -> str:
+    """Validates a requested brand against the debloat list."""
+    key = (brand or "").strip().lower()
+    if key == "auto":
+        return controller.detect_brand()
+    if key not in DEBLOAT_LIST:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Brand '{brand}' not found. Available: {', '.join(sorted(DEBLOAT_LIST))}",
+        )
+    return key
+
+
+@app.get("/")
+def dashboard():
+    """Serves the dashboard UI on the same origin as the API."""
+    return FileResponse(UI_PATH, media_type="text/html")
+
 
 @app.get("/status")
-async def get_status():
+def get_status():
     """Checks if the Android device is connected via ADB."""
-    connected = controller.check_connection()
+    try:
+        connected = controller.check_connection()
+    except ADBError as e:
+        return {"connected": False, "device_id": "None", "message": str(e)}
     return {
         "connected": connected,
         "device_id": controller.device_id if connected else "None",
-        "message": "Device ready" if connected else "Device not found. Enable USB Debugging."
+        "message": "Device ready" if connected else "Device not found. Enable USB Debugging.",
     }
 
-@app.get("/scan")
-async def scan_device():
-    """Scans the device for installed bloatware based on the list."""
-    if not controller.check_connection():
-        raise HTTPException(status_code=400, detail="Device not connected")
 
-    installed = controller.get_installed_packages()
+@app.get("/brands")
+def get_brands():
+    """Lists the available brand profiles."""
+    return {
+        "brands": [
+            {"id": key, "description": data.get("description", ""),
+             "package_count": len(data.get("packages", []))}
+            for key, data in DEBLOAT_LIST.items()
+        ]
+    }
+
+
+@app.get("/scan")
+def scan_device():
+    """Scans the device for installed bloatware based on the list."""
+    _require_connection()
+
+    installed = set(controller.get_installed_packages())
     found_bloatware = []
 
     # Scan through all brands in the list
     for brand, data in DEBLOAT_LIST.items():
         for pkg in data["packages"]:
             if pkg["id"] in installed:
-                found_bloatware.append(pkg)
+                found_bloatware.append({**pkg, "brand": brand})
 
     return {
         "count": len(found_bloatware),
-        "packages": found_bloatware
+        "brand": controller.detect_brand(),
+        "packages": found_bloatware,
     }
 
+
 @app.post("/optimize")
-async def optimize_device(req: OptimizationRequest):
+def optimize_device(req: OptimizationRequest):
     """Disables bloatware for the specified brand."""
-    if not controller.check_connection():
-        raise HTTPException(status_code=400, detail="Device not connected")
+    _require_connection()
 
-    # Always backup before optimizing
-    backup_manager.create_system_snapshot(f"auto_backup_{req.brand}.json")
+    brand = _resolve_brand(req.brand)
+    brand_data = DEBLOAT_LIST[brand]
 
-    brand_data = DEBLOAT_LIST.get(req.brand.lower())
-    if not brand_data:
-        raise HTTPException(status_code=404, detail="Brand not found in debloat list")
+    # Always backup before optimizing (safe snapshot of current state)
+    backup_manager.create_system_snapshot(f"auto_backup_{brand}.json")
 
-    disabled_count = 0
-    for pkg in brand_data["packages"]:
-        # Only disable low/medium risk by default
-        if pkg["risk"] != "high":
-            result = controller.disable_package(pkg["id"])
-            if result:
-                disabled_count += 1
+    # Apply the generic 'global' profile plus the brand-specific one,
+    # consistently with execute_clean.py. Deduplicate shared packages.
+    targets = ["global"] if brand == "global" else ["global", brand]
+    seen = set()
+    disabled = []
+    for target in targets:
+        for pkg in DEBLOAT_LIST.get(target, {}).get("packages", []):
+            if pkg["id"] in seen:
+                continue
+            seen.add(pkg["id"])
+            # Only disable low/medium risk by default
+            if pkg["risk"] != "high":
+                if controller.disable_package(pkg["id"]):
+                    disabled.append(pkg["id"])
 
-    return {"status": "success", "disabled_count": disabled_count, "brand": req.brand}
+    # Record what this tool disabled so /restore can undo it.
+    backup_manager.record_changes(disabled)
+
+    return {
+        "status": "success",
+        "disabled_count": len(disabled),
+        "disabled_packages": disabled,
+        "brand": brand,
+    }
+
 
 @app.post("/backup")
-async def create_backup():
+def create_backup():
     """Manually creates a system backup."""
-    if not controller.check_connection():
-        raise HTTPException(status_code=400, detail="Device not connected")
+    _require_connection()
 
     path = backup_manager.create_system_snapshot()
     return {"status": "success", "backup_path": path}
 
-@app.post("/restore")
-async def restore_system():
-    """Restores disabled packages from the last backup."""
-    if not controller.check_connection():
-        raise HTTPException(status_code=400, detail="Device not connected")
 
-    # Restore from the default backup file
-    backup_manager.restore_packages()
-    return {"status": "success", "message": "System restored to stock state."}
+@app.post("/restore")
+def restore_system():
+    """Restores packages disabled by this tool (or the last snapshot)."""
+    _require_connection()
+
+    restored = backup_manager.restore_last()
+    return {
+        "status": "success",
+        "restored_count": restored,
+        "message": "System restored to previous state.",
+    }
+
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+
+    host = os.environ.get("CYP_HOST", "127.0.0.1")
+    port = int(os.environ.get("CYP_PORT", "8000"))
+    uvicorn.run(app, host=host, port=port)

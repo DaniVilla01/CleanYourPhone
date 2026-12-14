@@ -1,73 +1,107 @@
 # 📱 CleanYourPhone
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![Platform: Android](https://img.shields.io/badge/Platform-Android-green.svg)]()
 [![Status: Active](https://img.shields.io/badge/Status-Active-blue.svg)]()
 
-**CleanYourPhone** is a high-performance, system-level debloater designed to rescue your Android device from manufacturer bloatware, intrusive telemetry, and hidden ad services. 
+**CleanYourPhone** is an ADB-based debloater that disables manufacturer bloatware,
+intrusive telemetry and ad services on Android devices **without root**.
 
-Unlike standard "cleaner" apps, CleanYourPhone operates via ADB (Android Debug Bridge) to **disable** system packages that are normally impossible to remove, resulting in a faster, leaner, and more private experience.
+Unlike "cleaner" apps that only clear cache, CleanYourPhone uses ADB
+(Android Debug Bridge) to disable system packages for the current user
+(`pm disable-user --user 0`), which can be fully reverted with a single command.
 
 ---
 
 ## ✨ Key Features
 
-- 🚀 **Deep Debloat**: Targets root-level system apps that slow down your device.
-- 🛡️ **Privacy First**: Disables telemetry, data collection, and system-integrated ads.
-- 📺 **TV-Style Dashboard**: A stunning, minimalist, and fluid UI inspired by modern Smart TV interfaces.
-- 💾 **Zero-Risk Safety**: Automatic system snapshots. Restore your device to stock state with a single click.
-- 🎯 **Auto-Brand Detection**: Automatically detects if you're using a Samsung, Xiaomi, Google Pixel, or other device to apply the perfect cleaning profile.
-
----
-
-## 📊 The Impact: Before vs. After
-
-| Feature | Stock Android | With CleanYourPhone |
-| :--- | :---: | :---: |
-| **Background Processes** | 120+ | 60-80 |
-| **System Ads** | 📢 Frequent | 🔇 None |
-| **RAM Usage (Idle)** | High | Optimized |
-| **Battery Drain** | Moderate/High | Improved |
-| **Privacy** | Telemetry Active | Telemetry Blocked |
+- 🚀 **Deep Debloat**: Disables pre-installed system apps and services that are
+  normally impossible to uninstall.
+- 🛡️ **Privacy First**: Targets telemetry, data collection and system-integrated ads.
+- 📺 **TV-Style Dashboard**: A minimalist dark dashboard with glow effects.
+- 💾 **Reversible Changes**: A snapshot is created before every optimization and
+  every package disabled by the tool is recorded, so `/restore` (or
+  `--restore`) re-enables exactly what was changed.
+- 🎯 **Auto-Brand Detection**: Detects Samsung, Xiaomi/Redmi/Poco, Google Pixel
+  and applies both the generic (`global`) and brand-specific profiles.
+- 🖥️ **No external dependencies**: just Python 3 and `adb`.
 
 ---
 
 ## 🛠️ Quick Start Guide
 
-### 1. Prepare your Device
-- Go to **Settings** $\rightarrow$ **About Phone**.
+### 1. Prepare your device
+- Go to **Settings → About Phone**.
 - Tap **Build Number** 7 times to unlock Developer Options.
 - Go to **Developer Options** and enable **USB Debugging**.
+- Install Android platform-tools (`adb`) on your computer.
 
-### 2. Run the Tool
-**Option A: AI-Driven Execution (The "Magic" Way)**
-Simply copy the contents of `execute_clean.py` and paste it into a chat with a capable AI agent (like Claude) with ADB access.
+### 2. Run the tool
 
-**Option B: Manual Execution**
+**Option A — One-liner installer**
 ```bash
-# Install dependencies
-pip install fastapi uvicorn pydantic
-
-# Start the Backend
-python main.py
-
-# Open ui_prototype.html in your browser
+curl -sSL https://raw.githubusercontent.com/DaniVilla01/CleanYourPhone/main/run.sh | bash
 ```
+It downloads the project in a temporary folder, runs it in an isolated virtual
+environment and **keeps the safety backup** in `~/.cleanyourphone/backups`.
+
+**Option B — Dashboard (API + UI)**
+```bash
+pip install -r requirements.txt
+python main.py            # http://127.0.0.1:8000
+# Open http://127.0.0.1:8000 in your browser
+```
+The server binds to `127.0.0.1` by default (override with `CYP_HOST` / `CYP_PORT`).
+CORS only allows local origins; add more with `CYP_ALLOWED_ORIGINS` (comma-separated).
+
+**Option C — CLI script**
+```bash
+python3 execute_clean.py            # backup + debloat
+python3 execute_clean.py --restore  # re-enable packages disabled by the tool
+```
+
+**Option D — AI agent**
+Paste the contents of `execute_clean.py` into a chat with an AI agent that has ADB access.
+
+### API endpoints
+
+| Method | Path       | Description                                              |
+| :----- | :--------- | :------------------------------------------------------- |
+| GET    | `/`        | Dashboard UI                                             |
+| GET    | `/status`  | ADB connection status                                    |
+| GET    | `/brands`  | Available brand profiles                                 |
+| GET    | `/scan`    | Installed bloatware found on the device                  |
+| POST   | `/optimize`| `{ "brand": "auto" }` (or `global`, `samsung`, `xiaomi`, `google`) |
+| POST   | `/backup`  | Creates a system snapshot                                |
+| POST   | `/restore` | Re-enables packages disabled by this tool                |
 
 ---
 
 ## 📂 Project Structure
 
-- `execute_clean.py`: The autonomous "one-click" script for AI agents.
-- `main.py`: The API backend for the visual dashboard.
-- `ui_prototype.html`: The high-end visual interface.
-- `adb_controller.py`: The core engine handling ADB communications.
-- `debloat_list.json`: The master database of bloatware packages.
-- `backup_manager.py`: The safety system for system snapshots.
+- `main.py`: FastAPI backend + serves the dashboard.
+- `ui_prototype.html`: Dashboard interface.
+- `adb_controller.py`: ADB communication and safe command handling.
+- `backup_manager.py`: Snapshots and change tracking.
+- `debloat_list.json`: Single source of truth for bloatware packages.
+- `execute_clean.py`: Standalone CLI / AI-agent script.
+- `run.sh`: One-liner installer.
+- `tests/`: Unit tests (`python3 -m unittest discover -s tests`).
+
+---
+
+## 🧪 Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+```
 
 ---
 
 ## ⚖️ License
-Distributed under the MIT License. See `LICENSE` for more information.
 
-**Disclaimer**: *Use this tool at your own risk. While designed for safety, modifying system packages can affect device behavior. Always ensure a backup is created.*
+Distributed under the MIT License. See [LICENSE](./LICENSE).
+
+**Disclaimer**: *Use this tool at your own risk. Modifying system packages can
+affect device behavior. Always keep a backup; high-risk packages such as
+`com.google.android.gms` are skipped by default.*
