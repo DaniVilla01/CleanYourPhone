@@ -156,6 +156,7 @@
         // Override with ?api=http://host:port if you open the file from disk.
         const params = new URLSearchParams(window.location.search);
         const API_BASE = params.get('api') || '';
+        const API_TOKEN = params.get('token') || '';
 
         function showToast(message, isError = false) {
             const toast = document.getElementById('toast');
@@ -173,6 +174,7 @@
                     method,
                     headers: { 'Content-Type': 'application/json' }
                 };
+                if (API_TOKEN) options.headers['Authorization'] = `Bearer ${API_TOKEN}`;
                 if (body) options.body = JSON.stringify(body);
 
                 const response = await fetch(`${API_BASE}${endpoint}`, options);

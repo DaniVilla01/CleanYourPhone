@@ -38,12 +38,25 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt --quiet
 
-# 5. Execute the cleaner. Backups are kept OUTSIDE the temporary directory
-#    so the safety snapshot survives after this script exits.
-echo "📱 Verifying device connection..."
+# 5. Execute the cleaner (or the dashboard if CYP_DASHBOARD=1).
+#    Backups are kept OUTSIDE the temporary directory so the safety snapshot
+#    survives after this script exits.
 mkdir -p "$BACKUP_DIR"
-CYP_BACKUP_DIR="$BACKUP_DIR" python3 execute_clean.py
+export CYP_BACKUP_DIR="$BACKUP_DIR"
 
-echo "✨ Process finished. You can now disconnect your device!"
-echo "💾 Safety backup kept at: $BACKUP_DIR/system_backup.json"
-echo "↩️  To restore later, run: CYP_BACKUP_DIR=\"$BACKUP_DIR\" python3 execute_clean.py --restore"
+if [ "${CYP_DASHBOARD:-0}" = "1" ]; then
+    echo "📺 Starting the dashboard on http://127.0.0.1:8000 (Ctrl+C to stop)..."
+    echo "💾 Backups will be saved in: $BACKUP_DIR"
+    exec python3 main.py
+fi
+
+if [ "${CYP_RESTORE:-0}" = "1" ]; then
+    python3 execute_clean.py --restore
+elif [ "${CYP_DRY_RUN:-0}" = "1" ]; then
+    python3 execute_clean.py --dry-run
+else
+    python3 execute_clean.py
+    echo "✨ Process finished. You can now disconnect your device!"
+    echo "💾 Safety backup kept at: $BACKUP_DIR/system_backup.json"
+    echo "↩️  To restore later, run: CYP_BACKUP_DIR=\"$BACKUP_DIR\" python3 execute_clean.py --restore"
+fi

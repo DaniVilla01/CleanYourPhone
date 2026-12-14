@@ -19,7 +19,7 @@ It's not your typical "cleaner" app that just clears cache. It's a system-level 
 
 It's completely open source. You can run it via Python or even through an AI agent.
 
-Check it out here: [Link to your GitHub]
+Check it out here: https://github.com/DaniVilla01/CleanYourPhone
 
 I'd love to hear your feedback or suggestions for more packages to add to the debloat list!
 
@@ -32,14 +32,14 @@ Tired of bloatware and ads on your Android? 📱 I built CleanYourPhone.
 ✅ Disables system ads & telemetry
 ✅ Minimalist Smart TV UI
 🚀 Open source and safe. 
-Check it out: [Link to GitHub] #Android #Debloat #Xiaomi #OpenSource
+Check it out: https://github.com/DaniVilla01/CleanYourPhone #Android #Debloat #Xiaomi #OpenSource
 
 **Option 2 (The Visual/Demo)**:
 (Post with a video/GIF of the UI)
 "Who said system optimization has to be boring? 📺✨ 
 Meet CleanYourPhone: Deep debloat for Android with a high-end aesthetic. 
 Goodbye telemetry, hello performance. ⚡️
-[Link to GitHub] #AndroidDev #Privacy #CleanYourPhone"
+https://github.com/DaniVilla01/CleanYourPhone #AndroidDev #Privacy #CleanYourPhone"
 
 ---
 
@@ -67,4 +67,4 @@ I'm excited to share **CleanYourPhone**, a tool I've developed to simplify the d
 
 I'm looking for power users to test it on different models and help me expand the `debloat_list.json`. All PRs are welcome!
 
-Github: [Link to GitHub]
+Github: https://github.com/DaniVilla01/CleanYourPhone

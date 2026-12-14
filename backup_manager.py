@@ -13,7 +13,8 @@ class BackupManager:
         self.controller = controller
         # Resolve relative to this file so the tool works from any cwd.
         base_dir = os.path.dirname(os.path.abspath(__file__))
-        self.backup_dir = backup_dir or os.path.join(base_dir, "backups")
+        env_dir = os.environ.get("CYP_BACKUP_DIR", "").strip()
+        self.backup_dir = backup_dir or env_dir or os.path.join(base_dir, "backups")
         os.makedirs(self.backup_dir, exist_ok=True)
 
     @staticmethod

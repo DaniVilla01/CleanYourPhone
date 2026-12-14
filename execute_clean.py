@@ -1,7 +1,7 @@
 # ==============================================================================
 # PROJECT: CleanYourPhone (Prompt-Driven Android Debloater)
 # DESCRIPTION: System-level optimization tool to be executed via AI agent.
-# VERSION: 3.0 (Single debloat DB, safe restore, robust ADB handling)
+# VERSION: 3.1 (Dry-run, skip already disabled, validated debloat DB)
 # ==============================================================================
 
 import json
@@ -9,19 +9,12 @@ import os
 import sys
 
 from adb_controller import ADBController, ADBError
+from debloat import DebloatListError, load_debloat_list, select_packages
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DEBLOAT_LIST_PATH = os.path.join(BASE_DIR, "debloat_list.json")
 BACKUP_DIR = os.environ.get("CYP_BACKUP_DIR") or os.getcwd()
 BACKUP_FILE = os.path.join(BACKUP_DIR, "system_backup.json")
-
-
-def load_debloat_list():
-    with open(DEBLOAT_LIST_PATH, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-
-DEBLOAT_LIST = load_debloat_list()
 
 
 class CleanYourPhone:
@@ -76,32 +69,53 @@ class CleanYourPhone:
         print(f"✅ Respaldo guardado en {BACKUP_FILE}")
         return BACKUP_FILE
 
-    def debloat(self):
-        # Apply the generic 'global' profile first, then the brand-specific one.
-        # 'global' is always applied (it is the only profile on unknown brands).
-        targets = ["global"]
-        if self.brand != "global":
-            targets.append(self.brand)
+    def debloat(self, dry_run=False):
+        """Disables the bloatware for the detected brand.
+
+        With dry_run=True nothing is touched on the device: it only prints
+        what would be disabled.
+        """
+        debloat_list = load_debloat_list(DEBLOAT_LIST_PATH)
+        packages = select_packages(debloat_list, self.brand)
+
+        already_disabled = set(self.controller.get_disabled_packages())
+        to_disable = [p for p in packages if p["id"] not in already_disabled]
+
+        print(f"Perfil de limpieza: {self.brand}")
+        print(
+            f"Paquetes objetivo: {len(packages)} "
+            f"({len(already_disabled & {p['id'] for p in packages})} ya desactivados)"
+        )
+
+        if dry_run:
+            print("\n[DRY-RUN] No se realizara ningun cambio en el dispositivo.")
+            for pkg in to_disable:
+                print(f"  Se desactivaria: {pkg['name']} ({pkg['id']})")
+            skipped_high = [
+                p for p in select_packages(debloat_list, self.brand, include_high=True)
+                if p.get("risk", "low") == "high"
+            ]
+            for pkg in skipped_high:
+                print(f"  Se omite (riesgo alto): {pkg['name']} ({pkg['id']})")
+            return []
 
         disabled_by_tool = []
-        for target in targets:
-            print(f"Limpiando perfil: {target}...")
-            packages = DEBLOAT_LIST.get(target, {}).get("packages", [])
-            count = 0
-            for pkg in packages:
-                if pkg.get("risk") == "high":
-                    print(f"Saltando {pkg['name']} por seguridad (Riesgo Alto).")
-                    continue
-
-                print(f"Desactivando {pkg['name']} ({pkg['id']})...")
-                if self.controller.disable_package(pkg["id"]):
-                    disabled_by_tool.append(pkg["id"])
-                    count += 1
-            print(f"Perfil {target} completado. {count} apps desactivadas.")
+        for pkg in to_disable:
+            print(f"Desactivando {pkg['name']} ({pkg['id']})...")
+            if self.controller.disable_package(pkg["id"]):
+                disabled_by_tool.append(pkg["id"])
+        print(f"Perfil {self.brand} completado. {len(disabled_by_tool)} apps desactivadas.")
 
         if disabled_by_tool:
-            with open(BACKUP_FILE, "r", encoding="utf-8") as f:
-                data = json.load(f)
+            data = {"disabled_by_tool": []}
+            if os.path.exists(BACKUP_FILE):
+                try:
+                    with open(BACKUP_FILE, "r", encoding="utf-8") as f:
+                        data = json.load(f)
+                except (json.JSONDecodeError, OSError):
+                    data = {"disabled_by_tool": []}
+                if not isinstance(data, dict):
+                    data = {"disabled_by_tool": []}
             existing = set(data.get("disabled_by_tool", []))
             data["disabled_by_tool"] = sorted(existing | set(disabled_by_tool))
             with open(BACKUP_FILE, "w", encoding="utf-8") as f:
@@ -114,8 +128,12 @@ class CleanYourPhone:
         if not os.path.exists(backup_file):
             print(f"No se encontro archivo de respaldo ({backup_file}).")
             return 0
-        with open(backup_file, "r", encoding="utf-8") as f:
-            data = json.load(f)
+        try:
+            with open(backup_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (json.JSONDecodeError, OSError) as e:
+            print(f"No se pudo leer el respaldo: {e}")
+            return 0
         if isinstance(data, list):
             pkgs = data
         else:
@@ -130,13 +148,20 @@ class CleanYourPhone:
 
 
 if __name__ == "__main__":
-    app = CleanYourPhone()
+    try:
+        app = CleanYourPhone()
+    except DebloatListError as e:
+        print(f"❌ debloat_list.json invalido: {e}")
+        sys.exit(1)
+
     if not app.setup():
         print("\nNo se pudo ejecutar el proceso. Por favor, conecta el movil y acepta la huella de ADB.")
         sys.exit(1)
 
     if "--restore" in sys.argv:
         app.restore()
+    elif "--dry-run" in sys.argv:
+        app.debloat(dry_run=True)
     else:
         app.backup()
         app.debloat()
